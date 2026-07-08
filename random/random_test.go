@@ -8,9 +8,22 @@ import (
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-test/random"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/multiformats/go-multiaddr"
 	"github.com/multiformats/go-multihash"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAddrs(t *testing.T) {
+	addrs := random.Addrs(3)
+	require.Len(t, addrs, 3)
+	for _, a := range addrs {
+		require.True(t, strings.HasPrefix(a, "/ip4/"))
+		require.Equal(t, 3, strings.Count(a, "."))
+		require.Contains(t, a, "/tcp/")
+		_, err := multiaddr.NewMultiaddr(a)
+		require.NoError(t, err)
+	}
+}
 
 func TestBytes(t *testing.T) {
 	b1 := random.Bytes(32)
@@ -28,6 +41,18 @@ func TestBlocksOfSize(t *testing.T) {
 	for _, b := range blks {
 		require.Equal(t, blockSize, len(b.RawData()))
 		require.Equal(t, blocks.NewBlock(b.RawData()).Cid(), b.Cid(), "block CIDs mismatch")
+	}
+}
+
+func TestDnsAddrs(t *testing.T) {
+	addrs := random.DnsAddrs(3)
+	require.Len(t, addrs, 3)
+	for _, a := range addrs {
+		require.True(t, strings.HasPrefix(a, "/dns4/"))
+		require.Equal(t, 2, strings.Count(a, "."))
+		require.Contains(t, a, ".example.com/tcp/")
+		_, err := multiaddr.NewMultiaddr(a)
+		require.NoError(t, err)
 	}
 }
 
@@ -59,11 +84,76 @@ func TestHttpMultiaddrs(t *testing.T) {
 	require.Len(t, hms, 3)
 	for _, ma := range hms {
 		maStr := ma.String()
-		require.True(t, strings.HasSuffix(maStr, "http"))
+		require.True(t, strings.HasPrefix(maStr, "/ip4/"))
+		require.True(t, strings.HasSuffix(maStr, "/http"))
 		t.Log("http multiaddr:", maStr)
 	}
 }
 
+func TestHttpDnsMultiaddrs(t *testing.T) {
+	hdms := random.HttpDnsMultiaddrs(3)
+	require.Len(t, hdms, 3)
+	for _, ma := range hdms {
+		maStr := ma.String()
+		require.True(t, strings.HasPrefix(maStr, "/dns4/"))
+		require.True(t, strings.HasSuffix(maStr, "/http"))
+		t.Log("http multiaddr:", maStr)
+	}
+}
+
+func TestAddrInfos(t *testing.T) {
+	const (
+		numPeers = 3
+		numAddrs = 2
+	)
+	addrInfos := random.AddrInfos(numPeers, numAddrs)
+	require.Len(t, addrInfos, numPeers)
+	for _, addrInfo := range addrInfos {
+		require.Len(t, addrInfo.Addrs, numAddrs)
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/ip4/"))
+			require.False(t, strings.HasSuffix(maStr, "/http"))
+		}
+		t.Log("AddrInfo:", addrInfo)
+	}
+}
+
+func TestDnsAddrInfos(t *testing.T) {
+	const (
+		numPeers = 3
+		numAddrs = 2
+	)
+	addrInfos := random.DnsAddrInfos(numPeers, numAddrs)
+	require.Len(t, addrInfos, numPeers)
+	for _, addrInfo := range addrInfos {
+		require.Len(t, addrInfo.Addrs, numAddrs)
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/dns4/"))
+			require.False(t, strings.HasSuffix(maStr, "/http"))
+		}
+		t.Log("AddrInfo:", addrInfo)
+	}
+}
+
+func TestHttpAddrInfos(t *testing.T) {
+	const (
+		numPeers = 3
+		numAddrs = 2
+	)
+	addrInfos := random.HttpAddrInfos(numPeers, numAddrs)
+	require.Len(t, addrInfos, numPeers)
+	for _, addrInfo := range addrInfos {
+		require.Len(t, addrInfo.Addrs, numAddrs)
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/ip4/"))
+			require.True(t, strings.HasSuffix(maStr, "/http"))
+		}
+		t.Log("AddrInfo:", addrInfo)
+	}
+}
 func TestHttpDnsAddrInfos(t *testing.T) {
 	const (
 		numPeers = 3
@@ -73,9 +163,11 @@ func TestHttpDnsAddrInfos(t *testing.T) {
 	require.Len(t, addrInfos, numPeers)
 	for _, addrInfo := range addrInfos {
 		require.Len(t, addrInfo.Addrs, numAddrs)
-		maStr := addrInfo.Addrs[0].String()
-		require.True(t, strings.HasPrefix(maStr, "/dns4/"))
-		require.True(t, strings.HasSuffix(maStr, "http"))
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/dns4/"))
+			require.True(t, strings.HasSuffix(maStr, "/http"))
+		}
 		t.Log("AddrInfo:", addrInfo)
 	}
 }
@@ -107,6 +199,48 @@ func TestMultihashes(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, int(decMh.Code), multihash.SHA2_256)
 	}
+}
+
+func TestName(t *testing.T) {
+	const nameLen = 8
+	var prevName string
+	for range 3 {
+		name := random.Name(nameLen)
+		require.Len(t, name, nameLen)
+		if prevName != "" {
+			require.NotEqual(t, prevName, name)
+		}
+		prevName = name
+	}
+}
+
+func TestNameSize(t *testing.T) {
+	const (
+		minSize  = 4
+		maxSize  = 16
+		maxIters = (maxSize - minSize) * 1000
+	)
+	wantSizes := make(map[int]struct{}, maxSize-minSize)
+	for i := minSize; i <= maxSize; i++ {
+		wantSizes[i] = struct{}{}
+	}
+	var prevName string
+	var iters int
+	for len(wantSizes) != 0 {
+		name := random.NameSize(minSize, maxSize)
+		require.GreaterOrEqual(t, len(name), minSize)
+		require.LessOrEqual(t, len(name), maxSize)
+		delete(wantSizes, len(name))
+		if prevName != "" {
+			require.NotEqual(t, prevName, name)
+		}
+		prevName = name
+		if iters == maxIters {
+			t.Fatalf("did not generate all name sizes within %d tries", maxIters)
+		}
+		iters++
+	}
+	t.Log("got all sizes in", iters, "iterarions")
 }
 
 func TestPeers(t *testing.T) {

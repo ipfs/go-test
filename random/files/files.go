@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	MinimumNameSize = 4
-	fileNameAlpha   = "abcdefghijklmnopqrstuvwxyz01234567890-_"
+	MinimumNameSize  = 4
+	fileNameAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789-_"
 )
 
 // Config contains settings for creating random files and directories.
@@ -218,15 +218,19 @@ func (cfg *Config) writeSubdir(rnd *rand.Rand, root string, depth int) error {
 
 func (cfg *Config) randomName(rnd *rand.Rand) string {
 	sizeDiff := cfg.NameMaxSize - cfg.NameMinSize
-	n := cfg.NameMinSize
+	size := cfg.NameMinSize
 	if sizeDiff != 0 {
-		n += rnd.Intn(sizeDiff)
+		size += rnd.Intn(sizeDiff + 1)
 	}
-	b := make([]byte, n)
-	for i := 0; i < n; i++ {
-		b[i] = fileNameAlpha[rnd.Intn(len(fileNameAlpha))]
+	if size <= 0 {
+		return ""
 	}
-	return string(b)
+	src := make([]byte, size)
+	rnd.Read(src)
+	for i := range src {
+		src[i] = fileNameAlphabet[src[i]%byte(len(fileNameAlphabet))]
+	}
+	return string(src)
 }
 
 func (cfg *Config) writeFile(rnd *rand.Rand, root string) error {

@@ -26,6 +26,7 @@ OPTIONS:
 	var (
 		quiet bool
 		paths []string
+		seed  string
 	)
 
 	cfg := files.DefaultConfig()
@@ -38,13 +39,17 @@ OPTIONS:
 	flag.BoolVar(&cfg.RandomDirs, "random-dirs", cfg.RandomDirs, "randomize number of subdirectories, from 1 to -dirs")
 	flag.BoolVar(&cfg.RandomFiles, "random-files", cfg.RandomFiles, "randomize number of files, from 1 to -files")
 	flag.BoolVar(&cfg.RandomSize, "random-size", cfg.RandomSize, "randomize file size, from 1 to -filesize")
-	flag.Int64Var(&cfg.Seed, "seed", cfg.Seed, "random seed, 0 for current time")
+	flag.StringVar(&seed, "seed", "", "random seed, leave empty to use random value")
 	flag.Parse()
 
 	paths = flag.Args()
 
 	if !quiet {
 		cfg.Out = os.Stdout
+	}
+
+	if len(seed) != 0 {
+		cfg.Seed = []byte(seed)
 	}
 
 	err := files.Create(cfg, paths...)

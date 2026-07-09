@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
 	"os"
 	"path/filepath"
 
@@ -42,9 +41,9 @@ type Config struct {
 	// RandomSize specifies whether or not to randomize the file size from 1 to
 	// the value configured by FileSize.
 	RandomSize bool
-	// Seed sets the seen for the random number generator when set to a
-	// non-zero value.
-	Seed int64
+	// Seed sets the seed for the random number generator when set to a
+	// non-empty value.
+	Seed []byte
 }
 
 // DefaultConfig returns default settings for creating random files and
@@ -75,11 +74,13 @@ func Create(cfg Config, roots ...string) error {
 		return err
 	}
 
-	var rnd *rand.Rand
-	if cfg.Seed == 0 {
-		rnd = random.NewRand()
+	var rnd *random.Random
+	if len(cfg.Seed) == 0 {
+		rnd = random.New()
 	} else {
-		rnd = random.NewSeededRand(cfg.Seed)
+		var seed [32]byte
+		copy(seed[:], cfg.Seed)
+		rnd = random.NewSeeded(seed)
 	}
 
 	for _, root := range roots {
@@ -128,7 +129,7 @@ func RandomName(sizes ...int) string {
 		cfg = DefaultConfig()
 	}
 
-	return cfg.randomName(random.NewRand())
+	return cfg.randomName(random.New())
 }
 
 func (cfg *Config) validate() error {
@@ -165,11 +166,11 @@ func validateNameSize(minSize, maxSize int) error {
 	return nil
 }
 
-func (cfg *Config) writeTree(rnd *rand.Rand, root string, depth int) error {
+func (cfg *Config) writeTree(rnd *random.Random, root string, depth int) error {
 	nFiles := cfg.Files
 	if nFiles != 0 {
 		if cfg.RandomFiles && nFiles > 1 {
-			nFiles = rnd.Intn(nFiles) + 1
+			nFiles = rnd.IntN(nFiles) + 1
 		}
 
 		for i := 0; i < nFiles; i++ {
@@ -182,7 +183,7 @@ func (cfg *Config) writeTree(rnd *rand.Rand, root string, depth int) error {
 	return cfg.writeSubdirs(rnd, root, depth)
 }
 
-func (cfg *Config) writeSubdirs(rnd *rand.Rand, root string, depth int) error {
+func (cfg *Config) writeSubdirs(rnd *random.Random, root string, depth int) error {
 	if depth == cfg.Depth {
 		return nil
 	}
@@ -190,7 +191,7 @@ func (cfg *Config) writeSubdirs(rnd *rand.Rand, root string, depth int) error {
 
 	nDirs := cfg.Dirs
 	if cfg.RandomDirs && nDirs > 1 {
-		nDirs = rnd.Intn(nDirs) + 1
+		nDirs = rnd.IntN(nDirs) + 1
 	}
 
 	for i := 0; i < nDirs; i++ {
@@ -202,7 +203,7 @@ func (cfg *Config) writeSubdirs(rnd *rand.Rand, root string, depth int) error {
 	return nil
 }
 
-func (cfg *Config) writeSubdir(rnd *rand.Rand, root string, depth int) error {
+func (cfg *Config) writeSubdir(rnd *random.Random, root string, depth int) error {
 	name := cfg.randomName(rnd)
 	root = filepath.Join(root, name)
 	if err := os.MkdirAll(root, 0755); err != nil {
@@ -216,11 +217,11 @@ func (cfg *Config) writeSubdir(rnd *rand.Rand, root string, depth int) error {
 	return cfg.writeTree(rnd, root, depth)
 }
 
-func (cfg *Config) randomName(rnd *rand.Rand) string {
+func (cfg *Config) randomName(rnd *random.Random) string {
 	sizeDiff := cfg.NameMaxSize - cfg.NameMinSize
 	size := cfg.NameMinSize
 	if sizeDiff != 0 {
-		size += rnd.Intn(sizeDiff + 1)
+		size += rnd.IntN(sizeDiff + 1)
 	}
 	if size <= 0 {
 		return ""
@@ -233,7 +234,7 @@ func (cfg *Config) randomName(rnd *rand.Rand) string {
 	return string(src)
 }
 
-func (cfg *Config) writeFile(rnd *rand.Rand, root string) error {
+func (cfg *Config) writeFile(rnd *random.Random, root string) error {
 	name := cfg.randomName(rnd)
 	filePath := filepath.Join(root, name)
 	f, err := os.Create(filePath)
@@ -244,7 +245,7 @@ func (cfg *Config) writeFile(rnd *rand.Rand, root string) error {
 	if cfg.FileSize > 0 {
 		fileSize := cfg.FileSize
 		if cfg.RandomSize && fileSize > 1 {
-			fileSize = rnd.Int63n(fileSize) + 1
+			fileSize = rnd.Int64N(fileSize) + 1
 		}
 
 		if _, err := io.CopyN(f, rnd, fileSize); err != nil {

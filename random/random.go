@@ -1,10 +1,10 @@
 package random
 
 import (
+	crand "crypto/rand"
+	"encoding/binary"
 	"fmt"
-	"math/rand"
-	"sync/atomic"
-	"time"
+	"math/rand/v2"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -15,35 +15,24 @@ import (
 	"github.com/multiformats/go-multihash"
 )
 
-var (
-	initSeed     int64
-	globalSeed   atomic.Int64
-	globalSeqGen atomic.Uint64
-)
-
 const (
 	minTcpPort = 1024
 	maxTcpPort = 65535
 )
 
-func init() {
-	SetSeed(time.Now().UTC().UnixNano())
+// NewSeed creates a new random seed for use in seeding creating random sources
+// with the same seed value using NewSeeded.
+func NewSeed() [32]byte {
+	var seed [32]byte
+	_, _ = crand.Read(seed[:])
+	return seed
 }
 
-// Returns the initial seed used for the pseudo-random number generator, or the
-// most recent value set by SetSeed.
-func Seed() int64 {
-	return initSeed
-}
-
-// Sets the seed for the pseudo-random number generator. Calling
-// SetSeed(Seed()) each time before generating random items will cause items
-// with the same values to be generated.
-func SetSeed(seed int64) {
-	initSeed = seed
-	globalSeed.Store(seed)
-	rng := rand.New(rand.NewSource(seed))
-	globalSeqGen.Store(rng.Uint64())
+// MakeSeed creates a seed value from a uint64 value.
+func MakeSeed(val uint64) [32]byte {
+	var seed [32]byte
+	binary.BigEndian.PutUint64(seed[:], val)
+	return seed
 }
 
 // Random contains its own pseudo-random source. The same Random instance must
@@ -51,20 +40,42 @@ func SetSeed(seed int64) {
 // concurrent goroutines.
 type Random struct {
 	*rand.Rand
+	cc8 *rand.ChaCha8
 }
 
-// New returns a new Random instance that contains its own pseudo-random
-// number source, seeded with the next value of a global sequence.
+// New returns a new Random instance that contains its own pseudo-random number
+// source, seeded with a random value.
 func New() *Random {
-	return NewSeeded(globalSeed.Add(1))
+	var seed [32]byte
+	_, _ = crand.Read(seed[:])
+	cc8 := rand.NewChaCha8(seed)
+
+	return &Random{
+		cc8:  cc8,
+		Rand: rand.New(cc8),
+	}
 }
 
 // NewSeeded returns a new Random instance that contains its own pseudo-random
-// number source seeded with the specified value.
-func NewSeeded(seed int64) *Random {
+// number source seeded with the specified value. Creating a random source
+// using the same seed value causes the generator to deterministically produce
+// the same sequence of pseudo-random numbers.
+func NewSeeded(seed [32]byte) *Random {
+	cc8 := rand.NewChaCha8(seed)
 	return &Random{
-		Rand: rand.New(rand.NewSource(seed)),
+		Rand: rand.New(cc8),
+		cc8:  cc8,
 	}
+}
+
+// Read reads exactly len(p) bytes into p. It always returns len(p) and a nil error.
+func (r *Random) Read(p []byte) (n int, err error) {
+	return r.cc8.Read(p)
+}
+
+// Reset resets the Random instance to behave the same way as NewSeeded(seed).
+func (r *Random) Reset(seed [32]byte) {
+	r.cc8.Seed(seed)
 }
 
 // Addrs returns a slice of n random unique IPv4 addresses.
@@ -72,7 +83,7 @@ func (r *Random) Addrs(n int) []string {
 	addrs := make([]string, n)
 	addrSet := make(map[string]struct{}, n)
 	for i := 0; i < n; i++ {
-		addr := fmt.Sprintf("/ip4/%d.%d.%d.%d/tcp/%d", r.Intn(254)+1, r.Intn(254)+1, r.Intn(254)+1, r.Intn(254)+1, r.Intn(maxTcpPort-minTcpPort)+minTcpPort)
+		addr := fmt.Sprintf("/ip4/%d.%d.%d.%d/tcp/%d", r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1, r.IntN(maxTcpPort-minTcpPort)+minTcpPort)
 		if _, ok := addrSet[addr]; ok {
 			i--
 			continue
@@ -89,7 +100,7 @@ func (r *Random) DnsAddrs(n int) []string {
 	addrs := make([]string, n)
 	addrSet := make(map[string]struct{}, n)
 	for i := 0; i < n; i++ {
-		addr := fmt.Sprintf("/dns4/%s.example.com/tcp/%d", r.Name(nameLen), r.Intn(maxTcpPort-minTcpPort)+minTcpPort)
+		addr := fmt.Sprintf("/dns4/%s.example.com/tcp/%d", r.Name(nameLen), r.IntN(maxTcpPort-minTcpPort)+minTcpPort)
 		if _, ok := addrSet[addr]; ok {
 			i--
 			continue
@@ -100,7 +111,7 @@ func (r *Random) DnsAddrs(n int) []string {
 }
 
 // BlocksOfSize generates a slice of blocks of the specified byte size.
-func (r *Random) BlocksOfSize(n int, size int) []blocks.Block {
+func (r *Random) BlocksOfSize(n int, size int64) []blocks.Block {
 	genBlocks := make([]blocks.Block, n)
 	for i := range n {
 		genBlocks[i] = blocks.NewBlock(r.Bytes(size))
@@ -109,7 +120,7 @@ func (r *Random) BlocksOfSize(n int, size int) []blocks.Block {
 }
 
 // Bytes returns a byte array of the given size with random values.
-func (r *Random) Bytes(n int) []byte {
+func (r *Random) Bytes(n int64) []byte {
 	data := make([]byte, n)
 	r.Read(data)
 	return data
@@ -204,7 +215,7 @@ func (r *Random) NameSize(minSize, maxSize int) string {
 	sizeDiff := maxSize - minSize
 	size := minSize
 	if sizeDiff != 0 {
-		size += r.Intn(sizeDiff + 1)
+		size += r.IntN(sizeDiff + 1)
 	}
 	return r.Name(size)
 }
@@ -264,45 +275,6 @@ func (r *Random) addrInfos(numPeers, numAddrs int, multiaddrsFunc func(int) []mu
 	return addrInfos
 }
 
-// Sequence returns a series of monotonically increasing numbers, starting at
-// the next unique global sequence value. Any current calls to Sequence will
-// not generate any overlapping values.
-//
-// The sequence numbers themselves are not random, only the global starting
-// value of the sequence numbers is random. This ensures that all sequences
-// generated within a test are unique, assuming < 2^64 values are generated,
-// but start out at a random value.
-func Sequence(n int) []uint64 {
-	if n == 1 {
-		return []uint64{globalSeqGen.Add(1)}
-	}
-	seq := make([]uint64, n)
-	seqVal := globalSeqGen.Add(uint64(n)) - uint64(n-1)
-	for i := range n {
-		seq[i] = seqVal + uint64(i)
-	}
-	return seq
-}
-
-// SequenceNext returns the next unique global sequence value. This is
-// equivalent to Sequence(1)[0].
-func SequenceNext() uint64 {
-	return globalSeqGen.Add(1)
-}
-
-// NewRand returns a new pseudo-random number source, seeded with the next
-// value of a global sequence. The returned Rand instance must not be used
-// concurrently.
-func NewRand() *rand.Rand {
-	return New().Rand
-}
-
-// NewSeededRand returns a new pseudo-random number source seeded with the
-// specified value. The returned Rand instance must not be used concurrently.
-func NewSeededRand(seed int64) *rand.Rand {
-	return NewSeeded(seed).Rand
-}
-
 // Addrs returns a slice of n random unique IPv4 addresses.
 //
 // Creates its own random source; safe for concurrent use.
@@ -321,14 +293,14 @@ func DnsAddrs(n int) []string {
 // BlocksOfSize generates a slice of blocks of the specified byte size.
 //
 // Creates its own random source; safe for concurrent use.
-func BlocksOfSize(n int, size int) []blocks.Block {
+func BlocksOfSize(n int, size int64) []blocks.Block {
 	return New().BlocksOfSize(n, size)
 }
 
 // Bytes returns a byte array of the given size with random values.
 //
 // Creates its own random source; safe for concurrent use.
-func Bytes(n int) []byte {
+func Bytes(n int64) []byte {
 	return New().Bytes(n)
 }
 

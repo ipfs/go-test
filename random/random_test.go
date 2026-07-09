@@ -2,7 +2,6 @@ package random_test
 
 import (
 	"strings"
-	"sync"
 	"testing"
 
 	blocks "github.com/ipfs/go-block-format"
@@ -253,99 +252,67 @@ func TestPeers(t *testing.T) {
 	}
 }
 
-// TestSeed tests that setting seed back to its initial value generates the
-// same results.
-func TestSeed(t *testing.T) {
-	initSeed := random.Seed()
+func TestReset(t *testing.T) {
+	seed := random.NewSeed()
 
-	random.SetSeed(initSeed)
-	b1 := random.Bytes(32)
-	firstNum := random.SequenceNext()
+	rnd := random.NewSeeded(seed)
+	b1 := rnd.Bytes(32)
+	num1 := rnd.Int()
+	name1 := rnd.NameSize(5, 10)
 
-	random.SetSeed(initSeed)
-	b2 := random.Bytes(32)
-	secondNum := random.SequenceNext()
+	b2 := rnd.Bytes(32)
+	num2 := rnd.Int()
+	name2 := rnd.NameSize(5, 10)
 
-	require.Equal(t, b1, b2)
-	require.Equal(t, firstNum, secondNum)
+	rnd.Reset(seed)
+
+	b3 := rnd.Bytes(32)
+	num3 := rnd.Int()
+	name3 := rnd.NameSize(5, 10)
+
+	require.NotEqual(t, b1, b2)
+	require.NotEqual(t, num1, num2)
+	require.NotEqual(t, name1, name2)
+
+	require.Equal(t, b1, b3)
+	require.Equal(t, num1, num3)
+	require.Equal(t, name1, name3)
 }
 
-func TestSequence(t *testing.T) {
-	const (
-		seqCount = 5
-		seqSize  = 10
-	)
-	firstNum := random.SequenceNext()
-	secondNum := random.Sequence(1)[0]
-	require.Equal(t, firstNum+1, secondNum)
-
-	seen := make(map[uint64]struct{}, seqSize*seqCount+1)
-	seen[firstNum] = struct{}{}
-	seen[secondNum] = struct{}{}
-
-	seqs := make(chan []uint64)
-	startGate := make(chan struct{})
-	var ready sync.WaitGroup
-	ready.Add(seqCount)
-
-	for range seqCount {
-		go func() {
-			ready.Done()
-			<-startGate
-			seq := random.Sequence(seqSize)
-			seqs <- seq
-		}()
-	}
-
-	ready.Wait()
-	close(startGate)
-
-	for range seqCount {
-		seq := <-seqs
-		for _, num := range seq {
-			_, found := seen[num]
-			require.Falsef(t, found, "sequence number %d is not unique", num)
-			seen[num] = struct{}{}
-		}
-	}
-	lastNum := random.SequenceNext()
-	t.Log("first seq num:", firstNum)
-	t.Log("last seq num: ", lastNum)
-	require.Equal(t, secondNum+(seqCount*seqSize)+1, lastNum, "expected lastnum to be %d + %d + 1, was %d", secondNum, seqCount*seqSize, lastNum)
-}
-
-func TestNewRand(t *testing.T) {
-	rng1 := random.NewSeededRand(137)
-	rng2 := random.NewSeededRand(137)
-	allEqual := true
-	for range 100 {
-		n1 := rng1.Int()
-		n2 := rng2.Int()
-		if n1 != n2 {
-			allEqual = false
-			break
-		}
-	}
-	require.True(t, allEqual)
-
-	rng1 = random.NewRand()
-	rng2 = random.NewRand()
-	for range 100 {
-		n1 := rng1.Int()
-		n2 := rng2.Int()
-		if n1 != n2 {
-			allEqual = false
-			break
-		}
-	}
-	require.False(t, allEqual)
-}
-
-func TestRead(t *testing.T) {
+func TestNewSeeded(t *testing.T) {
+	seed := random.NewSeed()
 	buf1 := make([]byte, 16)
 	buf2 := make([]byte, 16)
 
-	random.NewRand().Read(buf1)
-	random.NewRand().Read(buf2)
-	require.NotEqual(t, buf1, buf2)
+	rng1 := random.NewSeeded(seed)
+	rng2 := random.NewSeeded(seed)
+	for range 10 {
+		n1 := rng1.Int()
+		n2 := rng2.Int()
+		require.Equal(t, n1, n2)
+
+		name1 := rng1.NameSize(5, 10)
+		name2 := rng2.NameSize(5, 10)
+		require.Equal(t, name1, name2)
+
+		rng1.Read(buf1)
+		rng2.Read(buf2)
+		require.Equal(t, buf1, buf2)
+	}
+
+	rng1 = random.New()
+	rng2 = random.New()
+	for range 10 {
+		n1 := rng1.Int()
+		n2 := rng2.Int()
+		require.NotEqual(t, n1, n2)
+
+		name1 := rng1.NameSize(5, 10)
+		name2 := rng2.NameSize(5, 10)
+		require.NotEqual(t, name1, name2)
+
+		rng1.Read(buf1)
+		rng2.Read(buf2)
+		require.NotEqual(t, buf1, buf2)
+	}
 }

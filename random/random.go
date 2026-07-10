@@ -435,3 +435,13 @@ func addrsToHttpMultiaddrs(addrs []string) []multiaddr.Multiaddr {
 	}
 	return maddrs
 }
+
+// Deprecated: use New()
+func NewRand() *Random {
+	return New()
+}
+
+// Deprecated: use NewSeeded(bytesSeed) or NewSeeded(MakeSeed(uint64Seed))
+func NewSeededRand(seed uint64) *Random {
+	return NewSeeded(MakeSeed(seed))
+}

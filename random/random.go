@@ -73,8 +73,8 @@ func (r *Random) Read(p []byte) (n int, err error) {
 	return r.cc8.Read(p)
 }
 
-// Reset resets the Random instance to behave the same way as NewSeeded(seed).
-func (r *Random) Reset(seed [32]byte) {
+// Seed resets the Random instance to behave the same way as NewSeeded(seed).
+func (r *Random) Seed(seed [32]byte) {
 	r.cc8.Seed(seed)
 }
 

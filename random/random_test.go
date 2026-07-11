@@ -252,7 +252,7 @@ func TestPeers(t *testing.T) {
 	}
 }
 
-func TestReset(t *testing.T) {
+func TestSeed(t *testing.T) {
 	seed := random.NewSeed()
 
 	rnd := random.NewSeeded(seed)
@@ -264,7 +264,7 @@ func TestReset(t *testing.T) {
 	num2 := rnd.Int()
 	name2 := rnd.NameSize(5, 10)
 
-	rnd.Reset(seed)
+	rnd.Seed(seed)
 
 	b3 := rnd.Bytes(32)
 	num3 := rnd.Int()

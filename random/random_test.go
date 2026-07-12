@@ -12,6 +12,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUint64ToSeed(t *testing.T) {
+	val := random.New().Uint64()
+	seed := random.Uint64ToSeed(val)
+	require.Equal(t, seed, random.Uint64ToSeed(val))
+	seed2 := random.Uint64ToSeed(val + 1)
+	require.NotEqual(t, seed, seed2)
+
+	rnd1 := random.NewSeeded(seed)
+	n1 := rnd1.Int()
+
+	rnd2 := random.NewSeeded(seed)
+	require.Equal(t, n1, rnd2.Int())
+
+	rnd3 := random.NewSeeded(seed2)
+	require.NotEqual(t, n1, rnd3.Int())
+}
+
+func TestStringToSeed(t *testing.T) {
+	name := random.New().Name(100)
+	seed := random.StringToSeed(name)
+	require.Equal(t, seed, random.StringToSeed(name))
+	seed2 := random.StringToSeed(name + "X")
+	require.NotEqual(t, seed, seed2)
+	rnd1 := random.NewSeeded(seed)
+	n1 := rnd1.Int()
+
+	rnd2 := random.NewSeeded(seed)
+	require.Equal(t, n1, rnd2.Int())
+
+	rnd3 := random.NewSeeded(seed2)
+	require.NotEqual(t, n1, rnd3.Int())
+}
+
 func TestAddrs(t *testing.T) {
 	addrs := random.Addrs(3)
 	require.Len(t, addrs, 3)

@@ -2,6 +2,7 @@ package random
 
 import (
 	crand "crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
@@ -28,16 +29,25 @@ func NewSeed() [32]byte {
 	return seed
 }
 
-// MakeSeed creates a seed value from a uint64 value.
-func MakeSeed(val uint64) [32]byte {
+// StringToSeed creates a seed value from a string. The string is hashed so
+// that if the string is longer than the necessary seed data, the entire string
+// contributes to the seed value.
+func StringToSeed(s string) [32]byte {
+	return sha256.Sum256([]byte(s))
+}
+
+// Uint64ToSeed creates a seed value from a uint64 value.
+func Uint64ToSeed(val uint64) [32]byte {
 	var seed [32]byte
 	binary.BigEndian.PutUint64(seed[:], val)
 	return seed
 }
 
-// Random contains its own pseudo-random source. The same Random instance must
-// not be used concurrently. Create separate Random instances for use in
-// concurrent goroutines.
+// Random extends math/rand/v2 Rand with functions for generating many useful
+// types of data. It also provides a Read function to read random data into a
+// buffer and serve as an io.Reader. Random contains its own pseudo-random
+// source. The same Random instance must not be used concurrently. Create
+// separate Random instances for use in concurrent goroutines.
 type Random struct {
 	*rand.Rand
 	cc8 *rand.ChaCha8
@@ -443,5 +453,5 @@ func NewRand() *Random {
 
 // Deprecated: use NewSeeded(bytesSeed) or NewSeeded(MakeSeed(uint64Seed))
 func NewSeededRand(seed uint64) *Random {
-	return NewSeeded(MakeSeed(seed))
+	return NewSeeded(Uint64ToSeed(seed))
 }

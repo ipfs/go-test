@@ -21,8 +21,8 @@ USAGE
 OPTIONS:
   -b64
         base-64 encode output
-  -seed int
-        random seed, 0 or unset for current time
+  -seed string
+        random seed, leave empty to use random value
   -size int
         number of bytes to generate
 ```
@@ -30,8 +30,8 @@ OPTIONS:
 ## Examples
 
 ```sh
-random-data -size=64 -b64
-vRujjyEvx8lYiELflaDINvkm5nfueWGCdzEOxhRtz7N2EQjoyrpoMdVVOrwAgNO0tVojDAgu0JpU4hKSsdVl8A==
+random-data -size=64 -b64 -seed=hello
+ce6rEiwW4jN+E6pCW8UZErXC21sGpkTFuaPEW8VrtayX6nhbbSHOmkFQ1MoHbB2KU2J0ocATYGK4JFEsYNEtlA==
 ```
 
-Note: Specifying the same seed will produce the same results.
+Note: Specifying the same seed will produce the same results. Specifying no ssed procudes random results.

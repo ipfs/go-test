@@ -2,15 +2,60 @@ package random_test
 
 import (
 	"strings"
-	"sync"
 	"testing"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-test/random"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/multiformats/go-multiaddr"
 	"github.com/multiformats/go-multihash"
 	"github.com/stretchr/testify/require"
 )
+
+func TestUint64ToSeed(t *testing.T) {
+	val := random.New().Uint64()
+	seed := random.Uint64ToSeed(val)
+	require.Equal(t, seed, random.Uint64ToSeed(val))
+	seed2 := random.Uint64ToSeed(val + 1)
+	require.NotEqual(t, seed, seed2)
+
+	rnd1 := random.NewSeeded(seed)
+	n1 := rnd1.Int()
+
+	rnd2 := random.NewSeeded(seed)
+	require.Equal(t, n1, rnd2.Int())
+
+	rnd3 := random.NewSeeded(seed2)
+	require.NotEqual(t, n1, rnd3.Int())
+}
+
+func TestStringToSeed(t *testing.T) {
+	name := random.New().Name(100)
+	seed := random.StringToSeed(name)
+	require.Equal(t, seed, random.StringToSeed(name))
+	seed2 := random.StringToSeed(name + "X")
+	require.NotEqual(t, seed, seed2)
+	rnd1 := random.NewSeeded(seed)
+	n1 := rnd1.Int()
+
+	rnd2 := random.NewSeeded(seed)
+	require.Equal(t, n1, rnd2.Int())
+
+	rnd3 := random.NewSeeded(seed2)
+	require.NotEqual(t, n1, rnd3.Int())
+}
+
+func TestAddrs(t *testing.T) {
+	addrs := random.Addrs(3)
+	require.Len(t, addrs, 3)
+	for _, a := range addrs {
+		require.True(t, strings.HasPrefix(a, "/ip4/"))
+		require.Equal(t, 3, strings.Count(a, "."))
+		require.Contains(t, a, "/tcp/")
+		_, err := multiaddr.NewMultiaddr(a)
+		require.NoError(t, err)
+	}
+}
 
 func TestBytes(t *testing.T) {
 	b1 := random.Bytes(32)
@@ -28,6 +73,18 @@ func TestBlocksOfSize(t *testing.T) {
 	for _, b := range blks {
 		require.Equal(t, blockSize, len(b.RawData()))
 		require.Equal(t, blocks.NewBlock(b.RawData()).Cid(), b.Cid(), "block CIDs mismatch")
+	}
+}
+
+func TestDnsAddrs(t *testing.T) {
+	addrs := random.DnsAddrs(3)
+	require.Len(t, addrs, 3)
+	for _, a := range addrs {
+		require.True(t, strings.HasPrefix(a, "/dns4/"))
+		require.Equal(t, 2, strings.Count(a, "."))
+		require.Contains(t, a, ".example.com/tcp/")
+		_, err := multiaddr.NewMultiaddr(a)
+		require.NoError(t, err)
 	}
 }
 
@@ -59,11 +116,76 @@ func TestHttpMultiaddrs(t *testing.T) {
 	require.Len(t, hms, 3)
 	for _, ma := range hms {
 		maStr := ma.String()
-		require.True(t, strings.HasSuffix(maStr, "http"))
+		require.True(t, strings.HasPrefix(maStr, "/ip4/"))
+		require.True(t, strings.HasSuffix(maStr, "/http"))
 		t.Log("http multiaddr:", maStr)
 	}
 }
 
+func TestHttpDnsMultiaddrs(t *testing.T) {
+	hdms := random.HttpDnsMultiaddrs(3)
+	require.Len(t, hdms, 3)
+	for _, ma := range hdms {
+		maStr := ma.String()
+		require.True(t, strings.HasPrefix(maStr, "/dns4/"))
+		require.True(t, strings.HasSuffix(maStr, "/http"))
+		t.Log("http multiaddr:", maStr)
+	}
+}
+
+func TestAddrInfos(t *testing.T) {
+	const (
+		numPeers = 3
+		numAddrs = 2
+	)
+	addrInfos := random.AddrInfos(numPeers, numAddrs)
+	require.Len(t, addrInfos, numPeers)
+	for _, addrInfo := range addrInfos {
+		require.Len(t, addrInfo.Addrs, numAddrs)
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/ip4/"))
+			require.False(t, strings.HasSuffix(maStr, "/http"))
+		}
+		t.Log("AddrInfo:", addrInfo)
+	}
+}
+
+func TestDnsAddrInfos(t *testing.T) {
+	const (
+		numPeers = 3
+		numAddrs = 2
+	)
+	addrInfos := random.DnsAddrInfos(numPeers, numAddrs)
+	require.Len(t, addrInfos, numPeers)
+	for _, addrInfo := range addrInfos {
+		require.Len(t, addrInfo.Addrs, numAddrs)
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/dns4/"))
+			require.False(t, strings.HasSuffix(maStr, "/http"))
+		}
+		t.Log("AddrInfo:", addrInfo)
+	}
+}
+
+func TestHttpAddrInfos(t *testing.T) {
+	const (
+		numPeers = 3
+		numAddrs = 2
+	)
+	addrInfos := random.HttpAddrInfos(numPeers, numAddrs)
+	require.Len(t, addrInfos, numPeers)
+	for _, addrInfo := range addrInfos {
+		require.Len(t, addrInfo.Addrs, numAddrs)
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/ip4/"))
+			require.True(t, strings.HasSuffix(maStr, "/http"))
+		}
+		t.Log("AddrInfo:", addrInfo)
+	}
+}
 func TestHttpDnsAddrInfos(t *testing.T) {
 	const (
 		numPeers = 3
@@ -73,9 +195,11 @@ func TestHttpDnsAddrInfos(t *testing.T) {
 	require.Len(t, addrInfos, numPeers)
 	for _, addrInfo := range addrInfos {
 		require.Len(t, addrInfo.Addrs, numAddrs)
-		maStr := addrInfo.Addrs[0].String()
-		require.True(t, strings.HasPrefix(maStr, "/dns4/"))
-		require.True(t, strings.HasSuffix(maStr, "http"))
+		for _, addr := range addrInfo.Addrs {
+			maStr := addr.String()
+			require.True(t, strings.HasPrefix(maStr, "/dns4/"))
+			require.True(t, strings.HasSuffix(maStr, "/http"))
+		}
 		t.Log("AddrInfo:", addrInfo)
 	}
 }
@@ -109,6 +233,48 @@ func TestMultihashes(t *testing.T) {
 	}
 }
 
+func TestName(t *testing.T) {
+	const nameLen = 8
+	var prevName string
+	for range 3 {
+		name := random.Name(nameLen)
+		require.Len(t, name, nameLen)
+		if prevName != "" {
+			require.NotEqual(t, prevName, name)
+		}
+		prevName = name
+	}
+}
+
+func TestNameSize(t *testing.T) {
+	const (
+		minSize  = 4
+		maxSize  = 16
+		maxIters = (maxSize - minSize) * 1000
+	)
+	wantSizes := make(map[int]struct{}, maxSize-minSize)
+	for i := minSize; i <= maxSize; i++ {
+		wantSizes[i] = struct{}{}
+	}
+	var prevName string
+	var iters int
+	for len(wantSizes) != 0 {
+		name := random.NameSize(minSize, maxSize)
+		require.GreaterOrEqual(t, len(name), minSize)
+		require.LessOrEqual(t, len(name), maxSize)
+		delete(wantSizes, len(name))
+		if prevName != "" {
+			require.NotEqual(t, prevName, name)
+		}
+		prevName = name
+		if iters == maxIters {
+			t.Fatalf("did not generate all name sizes within %d tries", maxIters)
+		}
+		iters++
+	}
+	t.Log("got all sizes in", iters, "iterarions")
+}
+
 func TestPeers(t *testing.T) {
 	peerIDs := random.Peers(3)
 	require.Len(t, peerIDs, 3)
@@ -119,99 +285,67 @@ func TestPeers(t *testing.T) {
 	}
 }
 
-// TestSeed tests that setting seed back to its initial value generates the
-// same results.
 func TestSeed(t *testing.T) {
-	initSeed := random.Seed()
+	seed := random.NewSeed()
 
-	random.SetSeed(initSeed)
-	b1 := random.Bytes(32)
-	firstNum := random.SequenceNext()
+	rnd := random.NewSeeded(seed)
+	b1 := rnd.Bytes(32)
+	num1 := rnd.Int()
+	name1 := rnd.NameSize(5, 10)
 
-	random.SetSeed(initSeed)
-	b2 := random.Bytes(32)
-	secondNum := random.SequenceNext()
+	b2 := rnd.Bytes(32)
+	num2 := rnd.Int()
+	name2 := rnd.NameSize(5, 10)
 
-	require.Equal(t, b1, b2)
-	require.Equal(t, firstNum, secondNum)
+	rnd.Seed(seed)
+
+	b3 := rnd.Bytes(32)
+	num3 := rnd.Int()
+	name3 := rnd.NameSize(5, 10)
+
+	require.NotEqual(t, b1, b2)
+	require.NotEqual(t, num1, num2)
+	require.NotEqual(t, name1, name2)
+
+	require.Equal(t, b1, b3)
+	require.Equal(t, num1, num3)
+	require.Equal(t, name1, name3)
 }
 
-func TestSequence(t *testing.T) {
-	const (
-		seqCount = 5
-		seqSize  = 10
-	)
-	firstNum := random.SequenceNext()
-	secondNum := random.Sequence(1)[0]
-	require.Equal(t, firstNum+1, secondNum)
-
-	seen := make(map[uint64]struct{}, seqSize*seqCount+1)
-	seen[firstNum] = struct{}{}
-	seen[secondNum] = struct{}{}
-
-	seqs := make(chan []uint64)
-	startGate := make(chan struct{})
-	var ready sync.WaitGroup
-	ready.Add(seqCount)
-
-	for range seqCount {
-		go func() {
-			ready.Done()
-			<-startGate
-			seq := random.Sequence(seqSize)
-			seqs <- seq
-		}()
-	}
-
-	ready.Wait()
-	close(startGate)
-
-	for range seqCount {
-		seq := <-seqs
-		for _, num := range seq {
-			_, found := seen[num]
-			require.Falsef(t, found, "sequence number %d is not unique", num)
-			seen[num] = struct{}{}
-		}
-	}
-	lastNum := random.SequenceNext()
-	t.Log("first seq num:", firstNum)
-	t.Log("last seq num: ", lastNum)
-	require.Equal(t, secondNum+(seqCount*seqSize)+1, lastNum, "expected lastnum to be %d + %d + 1, was %d", secondNum, seqCount*seqSize, lastNum)
-}
-
-func TestNewRand(t *testing.T) {
-	rng1 := random.NewSeededRand(137)
-	rng2 := random.NewSeededRand(137)
-	allEqual := true
-	for range 100 {
-		n1 := rng1.Int()
-		n2 := rng2.Int()
-		if n1 != n2 {
-			allEqual = false
-			break
-		}
-	}
-	require.True(t, allEqual)
-
-	rng1 = random.NewRand()
-	rng2 = random.NewRand()
-	for range 100 {
-		n1 := rng1.Int()
-		n2 := rng2.Int()
-		if n1 != n2 {
-			allEqual = false
-			break
-		}
-	}
-	require.False(t, allEqual)
-}
-
-func TestRead(t *testing.T) {
+func TestNewSeeded(t *testing.T) {
+	seed := random.NewSeed()
 	buf1 := make([]byte, 16)
 	buf2 := make([]byte, 16)
 
-	random.NewRand().Read(buf1)
-	random.NewRand().Read(buf2)
-	require.NotEqual(t, buf1, buf2)
+	rng1 := random.NewSeeded(seed)
+	rng2 := random.NewSeeded(seed)
+	for range 10 {
+		n1 := rng1.Int()
+		n2 := rng2.Int()
+		require.Equal(t, n1, n2)
+
+		name1 := rng1.NameSize(5, 10)
+		name2 := rng2.NameSize(5, 10)
+		require.Equal(t, name1, name2)
+
+		rng1.Read(buf1)
+		rng2.Read(buf2)
+		require.Equal(t, buf1, buf2)
+	}
+
+	rng1 = random.New()
+	rng2 = random.New()
+	for range 10 {
+		n1 := rng1.Int()
+		n2 := rng2.Int()
+		require.NotEqual(t, n1, n2)
+
+		name1 := rng1.NameSize(5, 10)
+		name2 := rng2.NameSize(5, 10)
+		require.NotEqual(t, name1, name2)
+
+		rng1.Read(buf1)
+		rng2.Read(buf2)
+		require.NotEqual(t, buf1, buf2)
+	}
 }

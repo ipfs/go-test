@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math/rand"
 	"os"
 
 	random "github.com/ipfs/go-test/random"
@@ -29,11 +28,11 @@ OPTIONS:
 
 	var (
 		b64  bool
-		seed int64
+		seed string
 		size int64
 	)
 	flag.BoolVar(&b64, "b64", false, "base-64 encode output")
-	flag.Int64Var(&seed, "seed", 0, "random seed, 0 or unset for current time")
+	flag.StringVar(&seed, "seed", "", "random seed, leave empty to use random value")
 	flag.Int64Var(&size, "size", 0, "number of bytes to generate")
 	flag.Parse()
 
@@ -54,12 +53,12 @@ OPTIONS:
 	}
 }
 
-func writeData(seed, size int64, b64 bool) error {
-	var rnd *rand.Rand
-	if seed == 0 {
-		rnd = random.NewRand()
+func writeData(seed string, size int64, b64 bool) error {
+	var rnd *random.Random
+	if seed == "" {
+		rnd = random.New()
 	} else {
-		rnd = random.NewSeededRand(seed)
+		rnd = random.NewSeeded(random.StringToSeed(seed))
 	}
 
 	var w io.Writer

@@ -1,10 +1,11 @@
 package random
 
 import (
+	crand "crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
-	"math/rand"
-	"sync/atomic"
-	"time"
+	"math/rand/v2"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -15,113 +16,133 @@ import (
 	"github.com/multiformats/go-multihash"
 )
 
-var (
-	initSeed     int64
-	globalSeed   atomic.Int64
-	globalSeqGen atomic.Uint64
-)
-
 const (
 	minTcpPort = 1024
 	maxTcpPort = 65535
 )
 
-func init() {
-	SetSeed(time.Now().UTC().UnixNano())
+// NewSeed creates a new random seed for use in seeding creating random sources
+// with the same seed value using NewSeeded.
+func NewSeed() [32]byte {
+	var seed [32]byte
+	_, _ = crand.Read(seed[:])
+	return seed
 }
 
-// NewRand returns a new pseudo-random number source, seeded with the next
-// value of a global sequence.
-func NewRand() *rand.Rand {
-	return NewSeededRand(globalSeed.Add(1))
+// StringToSeed creates a seed value from a string. The string is hashed so
+// that if the string is longer than the necessary seed data, the entire string
+// contributes to the seed value.
+func StringToSeed(s string) [32]byte {
+	return sha256.Sum256([]byte(s))
 }
 
-// NewSeededRand returns a new pseudo-random number source seeded with the
-// specified value.
-func NewSeededRand(seed int64) *rand.Rand {
-	return rand.New(rand.NewSource(seed))
+// Uint64ToSeed creates a seed value from a uint64 value.
+func Uint64ToSeed(val uint64) [32]byte {
+	var seed [32]byte
+	binary.BigEndian.PutUint64(seed[:], val)
+	return seed
 }
 
-// Returns the initial seed used for the pseudo-random number generator, or the
-// most recent value set by SetSeed.
-func Seed() int64 {
-	return initSeed
+// Random extends math/rand/v2 Rand with functions for generating many useful
+// types of data. It also provides a Read function to read random data into a
+// buffer and serve as an io.Reader. Random contains its own pseudo-random
+// source. The same Random instance must not be used concurrently. Create
+// separate Random instances for use in concurrent goroutines.
+type Random struct {
+	*rand.Rand
+	cc8 *rand.ChaCha8
 }
 
-// Sets the seed for the pseudo-random number generator. Calling
-// SetSeed(Seed()) each time before generating random items will cause items
-// with the same values to be generated.
-func SetSeed(seed int64) {
-	initSeed = seed
-	globalSeed.Store(seed)
-	rng := rand.New(rand.NewSource(seed))
-	globalSeqGen.Store(rng.Uint64())
+// New returns a new Random instance that contains its own pseudo-random number
+// source, seeded with a random value.
+func New() *Random {
+	var seed [32]byte
+	_, _ = crand.Read(seed[:])
+	cc8 := rand.NewChaCha8(seed)
+
+	return &Random{
+		cc8:  cc8,
+		Rand: rand.New(cc8),
+	}
 }
 
-// Addrs returns a slice of n random unique IPv4 addresses.
-func Addrs(n int) []string {
-	addrs := make([]string, n)
+// NewSeeded returns a new Random instance that contains its own pseudo-random
+// number source seeded with the specified value. Creating a random source
+// using the same seed value causes the generator to deterministically produce
+// the same sequence of pseudo-random numbers.
+func NewSeeded(seed [32]byte) *Random {
+	cc8 := rand.NewChaCha8(seed)
+	return &Random{
+		Rand: rand.New(cc8),
+		cc8:  cc8,
+	}
+}
+
+// Read reads exactly len(p) bytes into p. It always returns len(p) and a nil error.
+func (r *Random) Read(p []byte) (n int, err error) {
+	return r.cc8.Read(p)
+}
+
+// Seed resets the Random instance to behave the same way as NewSeeded(seed).
+func (r *Random) Seed(seed [32]byte) {
+	r.cc8.Seed(seed)
+}
+
+// Addrs returns a slice of n random unique IPv4 addresses with a random port.
+// The string is formatted as a multiaddr: "/ip4/n.n.n.n/tcp/n"
+func (r *Random) Addrs(n int) []string {
+	addrs := make([]string, 0, n)
 	addrSet := make(map[string]struct{}, n)
-	rng := NewRand()
-	for i := 0; i < n; i++ {
-		addr := fmt.Sprintf("/ip4/%d.%d.%d.%d/tcp/%d", rng.Intn(254)+1, rng.Intn(254)+1, rng.Intn(254)+1, rng.Intn(254)+1, rng.Intn(maxTcpPort-minTcpPort)+minTcpPort)
+	for len(addrs) < n {
+		addr := fmt.Sprintf("%d.%d.%d.%d", r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1)
 		if _, ok := addrSet[addr]; ok {
-			i--
 			continue
 		}
-		addrs[i] = addr
+		addrSet[addr] = struct{}{}
+		addrs = append(addrs, fmt.Sprintf("/ip4/%s/tcp/%d", addr, r.IntN(maxTcpPort-minTcpPort)+minTcpPort))
 	}
 	return addrs
 }
 
-// DnsAddrs returns a slice of n random unique DNS addresses in the format
-// "xxxxxxxx.example.com:port".
-func DnsAddrs(n int) []string {
-	const (
-		nameLen     = 8
-		lowerAsciiA = 97
-	)
-	addrs := make([]string, n)
-	addrSet := make(map[string]struct{}, n)
-	rng := NewRand()
-	for i := 0; i < n; i++ {
-		var name [nameLen]byte
-		for j := range nameLen {
-			name[j] = byte(rng.Intn(26) + lowerAsciiA)
-		}
-		addr := fmt.Sprintf("/dns4/%s.example.com/tcp/%d", name, rng.Intn(maxTcpPort-minTcpPort)+minTcpPort)
-		if _, ok := addrSet[addr]; ok {
-			i--
+// DnsAddrs returns a slice of n random unique DNS addresses, formmated as a multiaddr:
+// "/dns4/xxxxxxxx.example.com/tcp/n"
+func (r *Random) DnsAddrs(n int) []string {
+	const nameLen = 8
+	addrs := make([]string, 0, n)
+	nameSet := make(map[string]struct{}, n)
+	for len(addrs) < n {
+		name := r.Name(nameLen)
+		if _, ok := nameSet[name]; ok {
 			continue
 		}
-		addrs[i] = addr
+		nameSet[name] = struct{}{}
+		addrs = append(addrs, fmt.Sprintf("/dns4/%s.example.com/tcp/%d", name, r.IntN(maxTcpPort-minTcpPort)+minTcpPort))
 	}
 	return addrs
 }
 
 // BlocksOfSize generates a slice of blocks of the specified byte size.
-func BlocksOfSize(n int, size int) []blocks.Block {
+func (r *Random) BlocksOfSize(n int, size int64) []blocks.Block {
 	genBlocks := make([]blocks.Block, n)
 	for i := range n {
-		genBlocks[i] = blocks.NewBlock(Bytes(size))
+		genBlocks[i] = blocks.NewBlock(r.Bytes(size))
 	}
 	return genBlocks
 }
 
 // Bytes returns a byte array of the given size with random values.
-func Bytes(n int) []byte {
+func (r *Random) Bytes(n int64) []byte {
 	data := make([]byte, n)
-	NewRand().Read(data)
+	r.Read(data)
 	return data
 }
 
 // Cids returns a slice of n random unique CIDs.
-func Cids(n int) []cid.Cid {
+func (r *Random) Cids(n int) []cid.Cid {
 	cids := make([]cid.Cid, 0, n)
-	rng := NewRand()
 	for len(cids) < n {
 		var b [32]byte
-		rng.Read(b[:])
+		r.Read(b[:])
 		h, err := multihash.Encode(b[:], multihash.SHA2_256)
 		if err != nil {
 			panic(err)
@@ -132,8 +153,8 @@ func Cids(n int) []cid.Cid {
 }
 
 // Identity returns a random unique peer ID, private key, and public key.
-func Identity() (peer.ID, crypto.PrivKey, crypto.PubKey) {
-	privKey, pubKey, err := crypto.GenerateKeyPairWithReader(crypto.Ed25519, 256, NewRand())
+func (r *Random) Identity() (peer.ID, crypto.PrivKey, crypto.PubKey) {
+	privKey, pubKey, err := crypto.GenerateKeyPairWithReader(crypto.Ed25519, 256, r)
 	if err != nil {
 		panic(err)
 	}
@@ -144,56 +165,34 @@ func Identity() (peer.ID, crypto.PrivKey, crypto.PubKey) {
 	return peerID, privKey, pubKey
 }
 
-func multiaddrs(n int, addrsFunc func(int) []string) []multiaddr.Multiaddr {
-	addrs := addrsFunc(n)
-	maddrs := make([]multiaddr.Multiaddr, n)
-	for i, addr := range addrs {
-		maddr, err := multiaddr.NewMultiaddr(addr)
-		if err != nil {
-			panic(err)
-		}
-		maddrs[i] = maddr
-	}
-	return maddrs
+// Multiaddrs returns a slice of n random unique Multiaddrs with ipv4 addresses.
+func (r *Random) Multiaddrs(n int) []multiaddr.Multiaddr {
+	return addrsToMultiaddrs(r.Addrs(n))
 }
 
-// Multiaddrs returns a slice of n random unique Multiaddrs with IPv4 addresses.
-func Multiaddrs(n int) []multiaddr.Multiaddr {
-	return multiaddrs(n, Addrs)
+// DnsMultiaddrs returns a slice of n random unique Multiaddrs with dns addresses.
+func (r *Random) DnsMultiaddrs(n int) []multiaddr.Multiaddr {
+	return addrsToMultiaddrs(r.DnsAddrs(n))
 }
 
-// DnsMultiaddrs returns a slice of n random unique Multiaddrs with DNS addresses.
-func DnsMultiaddrs(n int) []multiaddr.Multiaddr {
-	return multiaddrs(n, DnsAddrs)
+// HttpMultiaddrs returns a slice of n random unique Multiaddrs with ipv4
+// addresses and http protocol.
+func (r *Random) HttpMultiaddrs(n int) []multiaddr.Multiaddr {
+	return addrsToHttpMultiaddrs(r.Addrs(n))
 }
 
-var httpMultiaddrComponent = multiaddr.StringCast("/http")
-
-func httpMultiaddrs(n int, multiaddrsFunc func(int) []multiaddr.Multiaddr) []multiaddr.Multiaddr {
-	maddrs := multiaddrsFunc(n)
-	for i, ma := range maddrs {
-		maddrs[i] = multiaddr.Join(ma, httpMultiaddrComponent)
-	}
-	return maddrs
-}
-
-// HttpMultiaddrs returns a slice of n random unique Multiaddrs.
-func HttpMultiaddrs(n int) []multiaddr.Multiaddr {
-	return httpMultiaddrs(n, Multiaddrs)
-}
-
-// HttpDnsMultiaddrs returns a slice of n random unique Multiaddrs with DNS addresses.
-func HttpDnsMultiaddrs(n int) []multiaddr.Multiaddr {
-	return httpMultiaddrs(n, DnsMultiaddrs)
+// HttpDnsMultiaddrs returns a slice of n random unique Multiaddrs with dns
+// addresses and http protocol.
+func (r *Random) HttpDnsMultiaddrs(n int) []multiaddr.Multiaddr {
+	return addrsToHttpMultiaddrs(r.DnsAddrs(n))
 }
 
 // Multihashes returns a slice of n random unique Multihashes.
-func Multihashes(n int) []multihash.Multihash {
-	rng := NewRand()
+func (r *Random) Multihashes(n int) []multihash.Multihash {
 	mhashes := make([]multihash.Multihash, 0, n)
 	for len(mhashes) < n {
 		var b [32]byte
-		rng.Read(b[:])
+		r.Read(b[:])
 		h, err := multihash.Encode(b[:], multihash.SHA2_256)
 		if err != nil {
 			panic(err.Error())
@@ -203,12 +202,40 @@ func Multihashes(n int) []multihash.Multihash {
 	return mhashes
 }
 
+// Name returns a string of n random lower-alphanumeric characters.
+func (r *Random) Name(size int) string {
+	const alphanum = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+	if size <= 0 {
+		return ""
+	}
+	src := make([]byte, size)
+	r.Read(src)
+	for i := range src {
+		src[i] = alphanum[src[i]%36]
+	}
+	return string(src)
+}
+
+// NameSize returns a string of random lower-alphanumeric characters, having a
+// random size of at least minSize and at most maxSize.
+func (r *Random) NameSize(minSize, maxSize int) string {
+	if minSize > maxSize {
+		minSize, maxSize = maxSize, minSize
+	}
+	sizeDiff := maxSize - minSize
+	size := minSize
+	if sizeDiff != 0 {
+		size += r.IntN(sizeDiff + 1)
+	}
+	return r.Name(size)
+}
+
 // Peers returns a slice of n random peer IDs.
-func Peers(n int) []peer.ID {
+func (r *Random) Peers(n int) []peer.ID {
 	peerIDs := make([]peer.ID, n)
-	rng := NewRand()
 	for i := range n {
-		_, publicKey, err := crypto.GenerateEd25519Key(rng)
+		_, publicKey, err := crypto.GenerateEd25519Key(r)
 		if err != nil {
 			panic(err)
 		}
@@ -221,8 +248,34 @@ func Peers(n int) []peer.ID {
 	return peerIDs
 }
 
-func addrInfos(numPeers, numAddrs int, multiaddrsFunc func(int) []multiaddr.Multiaddr) []peer.AddrInfo {
-	peerIDs := Peers(numPeers)
+// AddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo has
+// a unique ID and numAddrs Addresses. The multiaddrs are ipv4 addresses.
+func (r *Random) AddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return r.addrInfos(numPeers, numAddrs, r.Multiaddrs)
+}
+
+// DnsAddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
+// has a unique ID and numAddrs Addresses. The multiaddrs are dns addresses.
+func (r *Random) DnsAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return r.addrInfos(numPeers, numAddrs, r.DnsMultiaddrs)
+}
+
+// HttpAddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
+// has a unique ID and numAddrs Addresses. The multiaddrs are ipv4 addresses
+// with http protocol
+func (r *Random) HttpAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return r.addrInfos(numPeers, numAddrs, r.HttpMultiaddrs)
+}
+
+// HttpDnsAddrInfos returns a slice AddrInfo with numPeers elements. Each
+// AddrInfo has a unique ID and numAddrs Addresses. The multiaddrs are dns
+// addresses with http protocol.
+func (r *Random) HttpDnsAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return r.addrInfos(numPeers, numAddrs, r.HttpDnsMultiaddrs)
+}
+
+func (r *Random) addrInfos(numPeers, numAddrs int, multiaddrsFunc func(int) []multiaddr.Multiaddr) []peer.AddrInfo {
+	peerIDs := r.Peers(numPeers)
 	addrInfos := make([]peer.AddrInfo, numPeers)
 	for i := range numPeers {
 		addrInfos[i] = peer.AddrInfo{
@@ -233,56 +286,173 @@ func addrInfos(numPeers, numAddrs int, multiaddrsFunc func(int) []multiaddr.Mult
 	return addrInfos
 }
 
-// AddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
-// element will have a unique ID and numAddrs Addresses. The multiaddrs will be
-// ipv4 addresses.
-func AddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
-	return addrInfos(numPeers, numAddrs, Multiaddrs)
-}
-
-// AddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
-// element will have a unique ID and numAddrs Addresses. The multiaddrs will be
-// dns addresses.
-func DnsAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
-	return addrInfos(numPeers, numAddrs, DnsMultiaddrs)
-}
-
-// AddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
-// element will have a unique ID and numAddrs Addresses. The multiaddrs will be
-// ipv4 addresses with http.
-func HttpAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
-	return addrInfos(numPeers, numAddrs, HttpMultiaddrs)
-}
-
-// AddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
-// element will have a unique ID and numAddrs Addresses. The multiaddrs will be
-// dns addresses with http.
-func HttpDnsAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
-	return addrInfos(numPeers, numAddrs, HttpDnsMultiaddrs)
-}
-
-// Sequence returns a series of monotonically increasing numbers, starting at
-// the next unique global sequence value. Any current calls to Sequence will
-// not generate any overlapping values.
+// Addrs returns a slice of n random unique IPv4 addresses.
 //
-// The sequence numbers themselves are not random, only the global starting
-// value of the sequence numbers is random. This ensures that all sequences
-// generated within a test are unique, assuming < 2^64 values are generated,
-// but start out at a random value.
-func Sequence(n int) []uint64 {
-	if n == 1 {
-		return []uint64{globalSeqGen.Add(1)}
-	}
-	seq := make([]uint64, n)
-	seqVal := globalSeqGen.Add(uint64(n)) - uint64(n-1)
-	for i := range n {
-		seq[i] = seqVal + uint64(i)
-	}
-	return seq
+// Creates its own random source; safe for concurrent use.
+func Addrs(n int) []string {
+	return New().Addrs(n)
 }
 
-// SequenceNext returns the next unique global sequence value. This is
-// equivalent to Sequence(1)[0].
-func SequenceNext() uint64 {
-	return globalSeqGen.Add(1)
+// DnsAddrs returns a slice of n random unique DNS addresses in the format
+// "xxxxxxxx.example.com:port".
+//
+// Creates its own random source; safe for concurrent use.
+func DnsAddrs(n int) []string {
+	return New().DnsAddrs(n)
+}
+
+// BlocksOfSize generates a slice of blocks of the specified byte size.
+//
+// Creates its own random source; safe for concurrent use.
+func BlocksOfSize(n int, size int64) []blocks.Block {
+	return New().BlocksOfSize(n, size)
+}
+
+// Bytes returns a byte array of the given size with random values.
+//
+// Creates its own random source; safe for concurrent use.
+func Bytes(n int64) []byte {
+	return New().Bytes(n)
+}
+
+// Cids returns a slice of n random unique CIDs.
+//
+// Creates its own random source; safe for concurrent use.
+func Cids(n int) []cid.Cid {
+	return New().Cids(n)
+}
+
+// Identity returns a random unique peer ID, private key, and public key.
+//
+// Creates its own random source; safe for concurrent use.
+func Identity() (peer.ID, crypto.PrivKey, crypto.PubKey) {
+	return New().Identity()
+}
+
+// Multiaddrs returns a slice of n random unique Multiaddrs with ipv4 addresses.
+//
+// Creates its own random source; safe for concurrent use.
+func Multiaddrs(n int) []multiaddr.Multiaddr {
+	return New().Multiaddrs(n)
+}
+
+// DnsMultiaddrs returns a slice of n random unique Multiaddrs with dns addresses.
+//
+// Creates its own random source; safe for concurrent use.
+func DnsMultiaddrs(n int) []multiaddr.Multiaddr {
+	return New().DnsMultiaddrs(n)
+}
+
+// HttpMultiaddrs returns a slice of n random unique Multiaddrs with ipv4
+// addresses and http protocol.
+//
+// Creates its own random source; safe for concurrent use.
+func HttpMultiaddrs(n int) []multiaddr.Multiaddr {
+	return New().HttpMultiaddrs(n)
+}
+
+// HttpDnsMultiaddrs returns a slice of n random unique Multiaddrs with dns
+// addresses and http protocol.
+//
+// Creates its own random source; safe for concurrent use.
+func HttpDnsMultiaddrs(n int) []multiaddr.Multiaddr {
+	return New().HttpDnsMultiaddrs(n)
+}
+
+// Multihashes returns a slice of n random unique Multihashes.
+//
+// Creates its own random source; safe for concurrent use.
+func Multihashes(n int) []multihash.Multihash {
+	return New().Multihashes(n)
+}
+
+// Name returns a string of n random lower-alphanumeric characters.
+//
+// Creates its own random source; safe for concurrent use.
+func Name(size int) string {
+	return New().Name(size)
+}
+
+// NameSize returns a string of random lower-alphanumeric characters, having a
+// random size of at least minSize and at most maxSize.
+//
+// Creates its own random source; safe for concurrent use.
+func NameSize(minSize, maxSize int) string {
+	return New().NameSize(minSize, maxSize)
+}
+
+// Peers returns a slice of n random peer IDs.
+//
+// Creates its own random source; safe for concurrent use.
+func Peers(n int) []peer.ID {
+	return New().Peers(n)
+}
+
+// AddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo has
+// a unique ID and numAddrs Addresses. The multiaddrs are ipv4 addresses.
+//
+// Creates its own random source; safe for concurrent use.
+func AddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return New().AddrInfos(numPeers, numAddrs)
+}
+
+// DnsAddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
+// has a unique ID and numAddrs Addresses. The multiaddrs are dns addresses.
+//
+// Creates its own random source; safe for concurrent use.
+func DnsAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return New().DnsAddrInfos(numPeers, numAddrs)
+}
+
+// HttpAddrInfos returns a slice AddrInfo with numPeers elements. Each AddrInfo
+// has a unique ID and numAddrs Addresses. The multiaddrs are ipv4 addresses
+// with http protocol
+//
+// Creates its own random source; safe for concurrent use.
+func HttpAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return New().HttpAddrInfos(numPeers, numAddrs)
+}
+
+// HttpDnsAddrInfos returns a slice AddrInfo with numPeers elements. Each
+// AddrInfo has a unique ID and numAddrs Addresses. The multiaddrs are dns
+// addresses with http protocol.
+//
+// Creates its own random source; safe for concurrent use.
+func HttpDnsAddrInfos(numPeers, numAddrs int) []peer.AddrInfo {
+	return New().HttpDnsAddrInfos(numPeers, numAddrs)
+}
+
+func addrsToMultiaddrs(addrs []string) []multiaddr.Multiaddr {
+	maddrs := make([]multiaddr.Multiaddr, len(addrs))
+	for i, addr := range addrs {
+		maddr, err := multiaddr.NewMultiaddr(addr)
+		if err != nil {
+			panic(err)
+		}
+		maddrs[i] = maddr
+	}
+	return maddrs
+}
+
+func addrsToHttpMultiaddrs(addrs []string) []multiaddr.Multiaddr {
+	httpMultiaddrComponent := multiaddr.StringCast("/http")
+	maddrs := make([]multiaddr.Multiaddr, len(addrs))
+	for i, addr := range addrs {
+		maddr, err := multiaddr.NewMultiaddr(addr)
+		if err != nil {
+			panic(err)
+		}
+		maddrs[i] = multiaddr.Join(maddr, httpMultiaddrComponent)
+	}
+	return maddrs
+}
+
+// Deprecated: use New()
+func NewRand() *Random {
+	return New()
+}
+
+// Deprecated: use NewSeeded(bytesSeed) or NewSeeded(MakeSeed(uint64Seed))
+func NewSeededRand(seed uint64) *Random {
+	return NewSeeded(Uint64ToSeed(seed))
 }

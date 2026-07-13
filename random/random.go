@@ -88,34 +88,35 @@ func (r *Random) Seed(seed [32]byte) {
 	r.cc8.Seed(seed)
 }
 
-// Addrs returns a slice of n random unique IPv4 addresses.
+// Addrs returns a slice of n random unique IPv4 addresses with a random port.
+// The string is formatted as a multiaddr: "/ip4/n.n.n.n/tcp/n"
 func (r *Random) Addrs(n int) []string {
-	addrs := make([]string, n)
+	addrs := make([]string, 0, n)
 	addrSet := make(map[string]struct{}, n)
-	for i := 0; i < n; i++ {
-		addr := fmt.Sprintf("/ip4/%d.%d.%d.%d/tcp/%d", r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1, r.IntN(maxTcpPort-minTcpPort)+minTcpPort)
+	for len(addrs) < n {
+		addr := fmt.Sprintf("%d.%d.%d.%d", r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1, r.IntN(254)+1)
 		if _, ok := addrSet[addr]; ok {
-			i--
 			continue
 		}
-		addrs[i] = addr
+		addrSet[addr] = struct{}{}
+		addrs = append(addrs, fmt.Sprintf("/ip4/%s/tcp/%d", addr, r.IntN(maxTcpPort-minTcpPort)+minTcpPort))
 	}
 	return addrs
 }
 
-// DnsAddrs returns a slice of n random unique DNS addresses in the format
-// "xxxxxxxx.example.com:port".
+// DnsAddrs returns a slice of n random unique DNS addresses, formmated as a multiaddr:
+// "/dns4/xxxxxxxx.example.com/tcp/n"
 func (r *Random) DnsAddrs(n int) []string {
 	const nameLen = 8
-	addrs := make([]string, n)
-	addrSet := make(map[string]struct{}, n)
-	for i := 0; i < n; i++ {
-		addr := fmt.Sprintf("/dns4/%s.example.com/tcp/%d", r.Name(nameLen), r.IntN(maxTcpPort-minTcpPort)+minTcpPort)
-		if _, ok := addrSet[addr]; ok {
-			i--
+	addrs := make([]string, 0, n)
+	nameSet := make(map[string]struct{}, n)
+	for len(addrs) < n {
+		name := r.Name(nameLen)
+		if _, ok := nameSet[name]; ok {
 			continue
 		}
-		addrs[i] = addr
+		nameSet[name] = struct{}{}
+		addrs = append(addrs, fmt.Sprintf("/dns4/%s.example.com/tcp/%d", name, r.IntN(maxTcpPort-minTcpPort)+minTcpPort))
 	}
 	return addrs
 }

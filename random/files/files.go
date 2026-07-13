@@ -43,7 +43,7 @@ type Config struct {
 	RandomSize bool
 	// Seed sets the seed for the random number generator when set to a
 	// non-empty value.
-	Seed []byte
+	Seed string
 }
 
 // DefaultConfig returns default settings for creating random files and
@@ -75,12 +75,10 @@ func Create(cfg Config, roots ...string) error {
 	}
 
 	var rnd *random.Random
-	if len(cfg.Seed) == 0 {
+	if cfg.Seed == "" {
 		rnd = random.New()
 	} else {
-		var seed [32]byte
-		copy(seed[:], cfg.Seed)
-		rnd = random.NewSeeded(seed)
+		rnd = random.NewSeeded(random.StringToSeed(cfg.Seed))
 	}
 
 	for _, root := range roots {

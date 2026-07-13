@@ -34,37 +34,37 @@ OPTIONS:
         randomize number of files, from 1 to -files
   -random-size
         randomize file size, from 1 to -filesize (default true)
-  -seed int
-        random seed, 0 for current time
+  -seed string
+        random seed, leave empty to use random value
 ```
 
 ## Examples
 
 ```sh
 > random-files -depth=2 -files=3 -seed=1701 foo
-foo/rwd67uvnj9yz-
-foo/7vovyvr9
-foo/fjv0w0
-foo/gyubi50rec5/
-foo/gyubi50rec5/vr6x-ce4uupj
-foo/gyubi50rec5/ob9ud0e8lt_2e
-foo/gyubi50rec5/11gip6zea
-foo/nzu5j29-sh-ku4/
-foo/nzu5j29-sh-ku4/vcs1629n
-foo/nzu5j29-sh-ku4/rky_i_qsxrp
-foo/nzu5j29-sh-ku4/xr1usy5ic0
-foo/w30dzrx2w4_d/
-foo/w30dzrx2w4_d/7ued6
-foo/w30dzrx2w4_d/r1d3j
-foo/w30dzrx2w4_d/av7d09i-av
-foo/s6ha-58/
-foo/s6ha-58/nukjsxg7t
-foo/s6ha-58/7of_84
-foo/s6ha-58/h0jgq8mu1n7u
-foo/tq_8/
-foo/tq_8/sx-a2jgmz_mk6
-foo/tq_8/9hzrksz8
-foo/tq_8/8b5swu
+foo/mts2ph
+foo/wsu46w33-df_v44c
+foo/fcuxmunecbs_de
+foo/vfpwv_asjhs2nz/
+foo/vfpwv_asjhs2nz/8533
+foo/vfpwv_asjhs2nz/8nj3jouo1xg_
+foo/vfpwv_asjhs2nz/v9awmhr
+foo/ujj95a/
+foo/ujj95a/n1mf
+foo/ujj95a/-taw_yfnc2
+foo/ujj95a/h5j-x7rkawl6zc8
+foo/v2isuq37wxt/
+foo/v2isuq37wxt/0v1od94eojxv
+foo/v2isuq37wxt/u4z-gcvoe4w
+foo/v2isuq37wxt/ogm2b-coenbu8t2
+foo/sn35leocdzm15l/
+foo/sn35leocdzm15l/b4w3
+foo/sn35leocdzm15l/f73xrgznl57
+foo/sn35leocdzm15l/7tt51n7lbvv9
+foo/m4ttn58z0x77sbo0/
+foo/m4ttn58z0x77sbo0/ydv5ld_4o7tvw7
+foo/m4ttn58z0x77sbo0/khdlmwfpegefix
+foo/m4ttn58z0x77sbo0/ud2mo
 ```
 
 It made:
@@ -72,35 +72,34 @@ It made:
 ```sh
 > tree foo
 foo
-├── 7vovyvr9
-├── fjv0w0
-├── gyubi50rec5
-│   ├── 11gip6zea
-│   ├── ob9ud0e8lt_2e
-│   └── vr6x-ce4uupj
-├── nzu5j29-sh-ku4
-│   ├── rky_i_qsxrp
-│   ├── vcs1629n
-│   └── xr1usy5ic0
-├── rwd67uvnj9yz-
-├── s6ha-58
-│   ├── 7of_84
-│   ├── h0jgq8mu1n7u
-│   └── nukjsxg7t
-├── tq_8
-│   ├── 8b5swu
-│   ├── 9hzrksz8
-│   └── sx-a2jgmz_mk6
-└── w30dzrx2w4_d
-    ├── 7ued6
-    ├── av7d09i-av
-    └── r1d3j
+├── fcuxmunecbs_de
+├── m4ttn58z0x77sbo0
+│   ├── khdlmwfpegefix
+│   ├── ud2mo
+│   └── ydv5ld_4o7tvw7
+├── mts2ph
+├── sn35leocdzm15l
+│   ├── 7tt51n7lbvv9
+│   ├── b4w3
+│   └── f73xrgznl57
+├── ujj95a
+│   ├── -taw_yfnc2
+│   ├── h5j-x7rkawl6zc8
+│   └── n1mf
+├── v2isuq37wxt
+│   ├── 0v1od94eojxv
+│   ├── ogm2b-coenbu8t2
+│   └── u4z-gcvoe4w
+├── vfpwv_asjhs2nz
+│   ├── 8533
+│   ├── 8nj3jouo1xg_
+│   └── v9awmhr
+└── wsu46w33-df_v44c
 
 6 directories, 18 files
 ```
 
-Note: Specifying the same seed will produce the same results.
-
+Note: Specifying the same seed will produce the same results. Specifying no ssed procudes random results.
 
 ### Acknowledgments
 
